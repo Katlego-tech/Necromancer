@@ -1,6 +1,6 @@
 # How Kiro was used
 
-Necromancer was built spec-first. The `.kiro/` directory at the repo root holds the spec, five steering files and one hook. This page describes what each did, using the files and the git history as the source.
+Necromancer was built spec-first. The `.kiro/` directory at the repo root holds the spec, five steering files and three hooks. This page describes what each did, using the files and the git history as the source.
 
 ## 1. Spec-driven development
 
@@ -22,11 +22,17 @@ The spec was the work queue. Tasks were built in milestone order, and each resul
 
 The grounding rule shaped the code, not only the prompts. The engine checks spoken quotes, URLs, timestamps and spoken dates against tool results (`tests/test_grounding.py`, `tests/test_voice_grounding.py`, `tests/test_grid_grounding.py`). Commit `f524d7d` (flag forwarded excerpts so the spirit never attributes forwarded words to the sender) and `1bf3ed6` (`find_person`, so the spirit never guesses an address) both came from live runs that broke the rule.
 
-## 3. The hook: `grounding-check-on-save`
+## 3. Hooks
 
-File: `.kiro/hooks/grounding-check-on-save.json`. Trigger: `PostFileSave` on any file matching `spirits/.*\.py$`. Action: run `python3 -m unittest tests.test_grounding` and show the last 20 lines of output. Its stated purpose is to catch any spirit code path that bypasses tool return values.
+All three are v2 hooks in `.kiro/hooks/`.
 
-It runs one test module, not the full suite. TO CONFIRM: how often the hook fired or caught a failure while building (the repo history does not record this). The spec task T6.7 also mentions adding more hooks; none exist yet.
+**`grounding-check-on-save`.** File: `.kiro/hooks/grounding-check-on-save.json`. Trigger: `PostFileSave` on any file matching `spirits/.*\.py$`. Action: run `python3 -m unittest tests.test_grounding` and show the last 20 lines of output. Its stated purpose is to catch any spirit code path that bypasses tool return values.
+
+It runs one test module, not the full suite. TO CONFIRM: how often the hook fired or caught a failure while building (the repo history does not record this).
+
+**`events-contract-on-save`.** Trigger: `PostFileSave` on `ui/EVENTS.md`, the browser validator (`ui/protocol.js`, its tests, `ui/render.js`) or the Python event code (`voice/events.py`, `voice/protocol_check.py`, `voice/emitter.py`). Action: run `tests.test_voice_events` and `tests.test_ui_shell`, which include the node protocol tests. The spec (T7.4) requires the event document and the validator to change together, and this hook catches the case where only one of them changes.
+
+**`secrets-guard-before-commit`.** Trigger: `PreToolUse` on the agent's shell tool. The script `scripts/hooks/secrets_guard.sh` exits at once unless the command contains `git commit` or `git push`. It then blocks the call (exit 2) if `.env`, a `.pem` file, anything under `var/` or the usage log is staged, or if `gitleaks` finds a secret in the staged changes (and, on a push, in the history). Without gitleaks it falls back to checking for AWS and private-key patterns. The repo is public, and the access codes and AWS credentials must never reach it (T6.4). These two hooks were added on 29 Nov 2026, near the end of the build.
 
 ## 4. Multi-agent workflow and reviews
 
@@ -47,5 +53,5 @@ What worked:
 - Writing "NOT verified" next to each ticked task kept the spec honest about what was only tested offline.
 
 What we would change:
-- Add more hooks. Only one exists, and it covers only the grounding tests on spirit files.
+- Add hooks earlier. The event contract and secrets hooks came at the end; for most of the build only the grounding hook existed.
 - Commit the agent reports, or summarise them in the spec, so the review trail is visible in the repo.
