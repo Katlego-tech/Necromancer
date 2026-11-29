@@ -1,8 +1,14 @@
 # Necromancer
 
-One voice, three spirits. A real-time voice agent that "speaks with the dead": a bankrupt company's email archive, a vanished internet, and a dying power grid.
+Necromancer is a real-time voice agent with three "spirits" that answer by voice, each grounded in real data: the Enron Ghost in the CMU Enron email archive, the Wayback Medium in pages from the Wayback Machine, and the Grid Ghost in load-shedding outage schedules. One shared voice session (Amazon Nova Sonic on Amazon Bedrock) switches between them, and every spoken claim is tied to a source shown in an evidence panel. If a source has nothing, the spirit says "The trail goes cold."
 
-Built for **Kiroween 2026**, Frankenstein category, with Kiro (specs, steering files, hooks). The `.kiro/` directory at the repo root holds the specs, steering and hooks used to build it.
+Built for **Kiroween 2026**, Frankenstein category, with Kiro (specs, steering files, hooks).
+
+**Demo video:** TO ADD: YouTube link (T6.2)
+
+## How Kiro was used
+
+The project was built spec-first. The `.kiro/` directory at the repo root holds the spec (requirements, design, milestone task list), the steering files (including the grounding rule) and a hook that runs the grounding tests when a spirit file is saved. [KIRO.md](KIRO.md) explains how each was used, with commits.
 
 ## The three spirits
 
@@ -92,16 +98,29 @@ aws login
 .venv/bin/python scripts/nova_smoke_test.py
 ```
 
+Run the tests, then download and index the Enron data (the Enron Ghost needs this index before `Voice (Enron Ghost)` below):
+
+```bash
+# Run the tests (use the .venv from above: the voice server tests need aiohttp)
+.venv/bin/python -m unittest discover -s tests -t .
+
+# Enron data (about 2.6 GB extracted; kept out of Git)
+curl -L -o data/enron/enron_mail_20150507.tar.gz https://www.cs.cmu.edu/~enron/enron_mail_20150507.tar.gz
+python3 -m spirits.enron.extract data/enron/enron_mail_20150507.tar.gz data/enron
+python3 -m spirits.enron.ingest data/enron/maildir data/enron/enron.sqlite \
+    --failure-log data/enron/enron_failures.log
+```
+
+Indexing takes about 12 minutes and produces a roughly 1 GB database. The full run indexed 254,364 unique emails from 517,401 files; many messages are filed in several folders and are deduplicated, with every original path kept.
+
 ## Voice (Enron Ghost)
-The voice server needs `aiohttp` (pinned in `requirements.txt`), AWS credentials for Nova Sonic in us-east-1 (`aws login`), and the Enron index built as shown below.
+The voice server needs `aiohttp` (pinned in `requirements.txt`), AWS credentials for Nova Sonic in us-east-1 (`aws login`), and the Enron index built as shown above.
 ```bash
 .venv/bin/python -m voice.server --spirit enron --db data/enron/enron.sqlite --port 8765
 ```
 Open the URL it prints (`/ui/index.html?ws=ws://127.0.0.1:8765/events&io=ws://127.0.0.1:8765/io`). The server binds 127.0.0.1 only, serves only `ui/` and the mascot assets, and refuses WebSocket connections from another origin. The page has a microphone button and a text box. No Bedrock stream is open at server start. In local mode the stream opens when the first browser connects to `/io`; with `--public` it opens only after the page sends a `start` message. Each live session counts against a daily and a total cap, ends at the session limit, after idle time, or when the last browser disconnects, and appends one line (token counts only, no text) to the usage log.
 Guardrail settings (flag, or environment variable when the flag is absent): `--max-session-seconds` / `NECRO_MAX_SESSION_SECONDS` (default 180, at most 480), `--idle-seconds` / `NECRO_IDLE_SECONDS` (60), `--daily-cap` / `NECRO_DAILY_CAP` (20), `--total-cap` / `NECRO_TOTAL_CAP` (200), `--usage-log` / `NECRO_USAGE_LOG` (`var/usage.jsonl`), `--caps-file` / `NECRO_CAPS_FILE` (`var/caps.json`), `--demo-video-url` / `NECRO_DEMO_VIDEO_URL`. Set `NECRO_ACCESS_CODE` in the environment to require an access code on `/events` and `/io` (sent as the first WebSocket frame, never in the URL). `--public` refuses to start without that variable. A start that the client cancels (it disconnects) after a cap slot was taken keeps the slot, because a Bedrock stream may already have been opened and billed, and appends a usage line with `end_reason` `start_cancelled` and zero counts so the slot is accounted for. A code that is not valid text (for example a lone surrogate) counts as a failed attempt.
-A code that is not valid text (for example a lone surrogate) counts as a failed attempt.
 Access code design: when `NECRO_ACCESS_CODE` is set, each WebSocket first receives a `paused` event with reason `code_required`, and the browser must answer within 5 seconds with `{"type":"auth","code":"..."}` as its first frame. A wrong code gets reason `bad_code` and close code 4401; repeated failures get 4429. The server keeps only a SHA-256 digest of the code. The provisional caps (20 per day, 200 in total) are placeholders until T7.5 sets them from a measured session.
-The provisional caps (20 per day, 200 in total) are placeholders until T7.5 sets them from a measured session.
 
 ### Judge access (T7.10)
 Devpost requires working, free access for judges until judging ends (29 Jan 2027, 1:00 pm PT), so judges get a second code that the public caps can never block. Set both codes in the server environment (never in Git, a URL or a log): `NECRO_ACCESS_CODE` for the public and `NECRO_JUDGE_CODE` for judges. The judge code must be at least 12 characters and must differ from the public code, or the server refuses to start and says which rule failed (it never prints a code). The page has one code form that accepts either code and only shows "access granted"; the server decides the role.
@@ -136,18 +155,6 @@ Runtime files go under `var/` (gitignored): `var/usage.jsonl` (one JSON line per
 When live voice is paused the page keeps the last transcript and evidence readable, but typed questions need a live stream, so searching is not available until voice is restarted.
 Guardrail live check (one short billed session with a 20 second cap): `NECRO_LIVE=1 .venv/bin/python scripts/live_guard_check.py`.
 Live check against real Bedrock and the real index (typed questions, silent microphone, writes a report with per-quote substring checks): `NECRO_LIVE=1 .venv/bin/python scripts/live_enron_e2e.py data/enron/enron.sqlite`. The offline suite never calls AWS; `tests/test_voice_live.py` runs only with `NECRO_LIVE=1`.
-```bash
-# Run the tests
-python3 -m unittest discover -s tests -t .
-
-# Enron data (about 2.6 GB extracted; kept out of Git)
-curl -L -o data/enron/enron_mail_20150507.tar.gz https://www.cs.cmu.edu/~enron/enron_mail_20150507.tar.gz
-python3 -m spirits.enron.extract data/enron/enron_mail_20150507.tar.gz data/enron
-python3 -m spirits.enron.ingest data/enron/maildir data/enron/enron.sqlite \
-    --failure-log data/enron/enron_failures.log
-```
-
-Indexing takes about 12 minutes and produces a roughly 1 GB database. The full run indexed 254,364 unique emails from 517,401 files; many messages are filed in several folders and are deduplicated, with every original path kept.
 
 ## Configuration
 
