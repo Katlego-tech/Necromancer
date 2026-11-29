@@ -8,7 +8,7 @@ Built for **Kiroween 2026**, Frankenstein category, with Kiro (specs, steering f
 
 ## How Kiro was used
 
-The project was built spec-first. The `.kiro/` directory at the repo root holds the spec (requirements, design, milestone task list), the steering files (including the grounding rule) and a hook that runs the grounding tests when a spirit file is saved. [KIRO.md](KIRO.md) explains how each was used, with commits.
+The project was built spec-first. The `.kiro/` directory at the repo root holds the spec (requirements, design, milestone task list), the steering files (including the grounding rule) and three hooks: grounding tests when a spirit file is saved, event contract tests when the event protocol changes, and a secrets guard before any commit or push. [KIRO.md](KIRO.md) explains how each was used, with commits.
 
 ## The three spirits
 

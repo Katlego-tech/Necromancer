@@ -1,0 +1,15 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Event Contract Tests on Protocol Save",
+      "trigger": "PostFileSave",
+      "description": "ui/EVENTS.md, the Python validator and the browser validator must change together. Run the event contract tests (Python and node) whenever any of them, or the voice event builders, is saved.",
+      "matcher": "(ui/(EVENTS\\.md|protocol\\.js|protocol\\.test\\.js|render\\.js)|voice/(events|protocol_check|emitter)\\.py)$",
+      "action": {
+        "type": "command",
+        "command": ".venv/bin/python -m unittest tests.test_voice_events tests.test_ui_shell 2>&1 | tail -20"
+      }
+    }
+  ]
+}
